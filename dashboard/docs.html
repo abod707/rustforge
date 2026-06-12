@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>rust_forge — docs</title>
+<style>
+  :root{
+    --bg:#131009; --bg2:#1a1510; --panel:#1e1812; --line:#372d1c; --line2:#4a3c25;
+    --text:#f1e8d9; --muted:#a3937c; --dim:#6e614f;
+    --rust:#f74c00; --rust2:#ff8a3d; --ember:#ffb454; --done:#a6c576;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Roboto,sans-serif;
+    line-height:1.6;background-image:radial-gradient(700px 320px at 50% -100px, rgba(247,76,0,.12), transparent 70%)}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .wrap{max-width:860px;margin:0 auto;padding:0 5% 90px}
+  header{padding:30px 0 6px;display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px}
+  .wordmark{font-family:ui-monospace,monospace;font-weight:800;font-size:22px}
+  .wordmark .us{color:var(--rust)}
+  .tag{font-family:ui-monospace,monospace;font-size:11px;color:var(--dim);letter-spacing:.12em;text-transform:uppercase}
+  .lede{font-size:14px;color:var(--muted);margin-bottom:20px}
+  .lede a{color:var(--ember)}
+  nav{position:sticky;top:0;z-index:50;background:rgba(19,16,9,.94);border-bottom:1px solid var(--line);
+    margin:0 -6% 30px;padding:9px 6%;display:flex;gap:5px;overflow-x:auto;white-space:nowrap}
+  nav a{font-family:ui-monospace,monospace;font-size:11px;color:var(--muted);text-decoration:none;
+    padding:5px 10px;border-radius:7px;border:1px solid transparent}
+  nav a:hover{color:var(--ember);border-color:var(--line)}
+  section{margin-bottom:52px}
+  h2{font-size:18px;font-weight:700;border-bottom:1px solid var(--line);padding-bottom:9px;margin-bottom:16px}
+  h2 .n{font-family:ui-monospace,monospace;color:var(--rust);font-size:13px;margin-right:10px;font-weight:800}
+  h3{font-size:14px;font-weight:700;color:var(--ember);margin:24px 0 8px}
+  p{font-size:13.5px;margin-bottom:10px;max-width:70ch;opacity:.94}
+  p.dim,li.dim{color:var(--muted)}
+  ul{margin:0 0 12px 18px}
+  li{font-size:13.5px;margin-bottom:6px;max-width:68ch}
+  li::marker{color:var(--rust)}
+  code{font-family:ui-monospace,monospace;font-size:12px;color:var(--ember);background:var(--bg2);
+    border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+  pre{background:#100d07;border:1px solid var(--line);border-radius:10px;padding:13px 15px;
+    overflow-x:auto;margin:0 0 14px;line-height:1.5}
+  pre code{background:none;border:none;padding:0;color:var(--text)}
+  table{width:100%;border-collapse:collapse;margin:0 0 16px;font-size:13px}
+  th{font-family:ui-monospace,monospace;font-size:10px;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--dim);text-align:left;padding:7px 10px;border-bottom:1px solid var(--line2)}
+  td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  td:first-child{font-family:ui-monospace,monospace;font-size:12px;color:var(--ember);max-width:230px}
+  details{border:1px solid var(--line);border-radius:10px;background:var(--panel);margin-bottom:8px;padding:0 16px}
+  summary{cursor:pointer;font-size:13.5px;font-weight:600;padding:11px 0;list-style:none}
+  summary::before{content:"▸ ";color:var(--rust)}
+  details[open] summary::before{content:"▾ "}
+  details p{padding-bottom:12px;margin:0;color:var(--muted)}
+  footer{border-top:1px solid var(--line);padding-top:16px;font-size:11.5px;color:var(--dim)}
+  footer a{color:var(--ember)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="wordmark">🦀 r<span class="us">u</span>st_forge docs</div>
+  <div class="tag">local · offline · v1.4</div>
+</header>
+<p class="lede">Everything you might hit, and the fix for it. Terminal version: <code>forge docs --text</code> · deep architecture &amp; capstone: <code>DOCS.md</code> and <code>data/capstone.md</code> · dashboard: <a href="index.html">back to the forge</a></p>
+
+<nav>
+  <a href="#loop">the loop</a>
+  <a href="#ref">commands</a>
+  <a href="#data">your data</a>
+  <a href="#fix">troubleshooting</a>
+  <a href="#faq">faq</a>
+</nav>
+
+<section id="loop">
+  <h2><span class="n">01</span>The loop</h2>
+<pre><code>read a chapter  →  ferris /quiz  →  /conf N 1-5
+                       ↓
+               forge drill   (or /drill for a fresh one)
+                       ↓
+        build the Taskforge milestone in ~/taskforge
+          ├ ferris /check         compiler errors, explained
+          ├ ferris /review FILE   idiomatic review
+          └ forge built MX        record it 🎉
+                       ↓
+               forge serve  →  watch the ring fill</code></pre>
+  <p class="dim">Rules of the house: build the milestone right after the chapter · refactoring is the curriculum · std-lib only until M11 · one commit per milestone · Ferris reviews, you write.</p>
+</section>
+
+<section id="ref">
+  <h2><span class="n">02</span>Command reference</h2>
+  <h3>forge</h3>
+  <table>
+    <tr><th>command</th><th>effect</th></tr>
+    <tr><td>forge / forge status</td><td>overview: bar, acts, confidence, notes</td></tr>
+    <tr><td>forge next</td><td>the single next action</td></tr>
+    <tr><td>forge start N · done N</td><td>mark in progress / done (done prints drill + milestone, auto-promotes the next chapter)</td></tr>
+    <tr><td>forge conf N 1-5</td><td>record confidence</td></tr>
+    <tr><td>forge note N "…"</td><td>append a note</td></tr>
+    <tr><td>forge built MX</td><td>record a capstone milestone</td></tr>
+    <tr><td>forge drill [N]</td><td>print the stored 15–30 min drill</td></tr>
+    <tr><td>forge undo</td><td>roll back the last change · run again to redo (snapshots: data/backups/, last 10)</td></tr>
+    <tr><td>forge stats</td><td>streak 🔥, pace + projected finish, confidence trend, per-act bars, what to revisit</td></tr>
+    <tr><td>forge serve [port]</td><td>dashboard + docs server on 127.0.0.1 (default 8765)</td></tr>
+    <tr><td>forge docs [--text]</td><td>this page in the browser, or DOCS.md in the terminal</td></tr>
+    <tr><td>forge update [--check]</td><td>self-update — code only, data/ never touched, cache-busting, --check = dry run</td></tr>
+    <tr><td>forge version · path</td><td>installed version · data file location</td></tr>
+  </table>
+  <h3>ferris</h3>
+  <table>
+    <tr><th>command</th><th>effect</th></tr>
+    <tr><td>(plain text)</td><td>chat — questions, quiz answers, anything Rust</td></tr>
+    <tr><td>/quiz [N]</td><td>2–3 questions on the chapter's sharpest edges, then a fair 1–5 rating</td></tr>
+    <tr><td>/drill</td><td>fresh 15–30 min exercise, weak chapters woven in</td></tr>
+    <tr><td>/review FILE</td><td>idiomatic review of a source file (≤12 KB)</td></tr>
+    <tr><td>/check</td><td>cargo check on ~/taskforge — errors taught, not fixed for you</td></tr>
+    <tr><td>/done /start /conf /note /built /next /status</td><td>tracker, without leaving the chat (local)</td></tr>
+    <tr><td>/model [mini|compound]</td><td>switch Groq model (mini ≈ 3× faster)</td></tr>
+    <tr><td>/transport [urllib|curl]</td><td>HTTP client — auto-falls back to curl on edge-firewall 403</td></tr>
+    <tr><td>/clear · /quit</td><td>wipe chat history · exit</td></tr>
+  </table>
+  <h3>environment</h3>
+  <table>
+    <tr><th>var</th><th>default</th><th>purpose</th></tr>
+    <tr><td>GROQ_API_KEY</td><td>—</td><td>required for chat · console.groq.com/keys · zsh users: export in ~/.zshrc</td></tr>
+    <tr><td>FERRIS_MODEL</td><td>groq/compound</td><td>or groq/compound-mini</td></tr>
+    <tr><td>FERRIS_TRANSPORT</td><td>urllib</td><td>or curl (auto-switches on cf403)</td></tr>
+    <tr><td>GROQ_BASE_URL</td><td>api.groq.com/openai/v1</td><td>any OpenAI-compatible endpoint</td></tr>
+    <tr><td>TASKFORGE_DIR</td><td>~/taskforge</td><td>where /check runs</td></tr>
+    <tr><td>RUSTFORGE_HOME</td><td>bundle folder</td><td>relocate the root</td></tr>
+    <tr><td>RUSTFORGE_UPDATE_URL</td><td>github: abod707/rustforge</td><td>forge update source (raw dist zip on main)</td></tr>
+  </table>
+</section>
+
+<section id="data">
+  <h2><span class="n">03</span>Your data</h2>
+  <p><code>data/progress.json</code> is the single source of truth — written only by forge, read by the dashboard and ferris. <code>data/backups/</code> holds the last 10 pre-write snapshots, and <code>data/activity.json</code> is a tiny day-log powering streaks in <code>forge stats</code>. <code>data/capstone.md</code> is the milestone plan. The whole <code>rustforge/</code> folder is your complete state: <strong>copy it = full backup</strong>, move it to a new phone and run <code>bash setup.sh</code> = migration done.</p>
+  <p><strong>Hand-editing is allowed.</strong> Keep field names intact, status one of <code>done</code> / <code>progress</code> / <code>todo</code>, confidence 0–5. Everything picks the change up immediately. If you break the JSON, <code>forge undo</code> restores the newest good snapshot.</p>
+  <p class="dim"><code>forge update</code> can never write under <code>data/</code> — progress, backups, and the capstone plan are structurally update-proof.</p>
+</section>
+
+<section id="fix">
+  <h2><span class="n">04</span>Troubleshooting — everything we've ever hit</h2>
+
+  <h3>Install &amp; Termux</h3>
+  <table>
+    <tr><th>symptom</th><th>fix</th></tr>
+    <tr><td>Termux acts ancient / packages missing</td><td>install Termux from <strong>F-Droid</strong> — the Play Store build is frozen</td></tr>
+    <tr><td>pkg install fails / mirror timeouts</td><td><code>termux-change-repo</code> → pick another mirror → <code>pkg update</code> → retry</td></tr>
+    <tr><td>"unable to locate package"</td><td><code>pkg update</code> first, then <code>pkg search &lt;name&gt;</code> to check the real name</td></tr>
+    <tr><td>out of space (rust toolchain ≈ 1 GB)</td><td><code>df -h $PREFIX</code> · free space: <code>pkg clean</code>, <code>cargo clean</code> in old projects, uninstall unused apps</td></tr>
+    <tr><td>unzip: command not found</td><td><code>pkg install unzip</code></td></tr>
+    <tr><td>Android kills Termux mid-build (12+ phantom-process killer)</td><td><code>termux-wake-lock</code> before long builds · exempt Termux from battery optimization in Android settings</td></tr>
+    <tr><td>can't reach phone Downloads</td><td><code>termux-setup-storage</code> once → <code>/sdcard/Download</code></td></tr>
+  </table>
+
+  <h3>forge &amp; your data</h3>
+  <table>
+    <tr><th>symptom</th><th>fix</th></tr>
+    <tr><td>forge: command not found</td><td><code>source ~/.bashrc</code> (zsh: <code>~/.zshrc</code>) or restart Termux — setup.sh writes PATH to both</td></tr>
+    <tr><td>permission denied: forge/ferris</td><td><code>chmod +x ~/rustforge/bin/*</code> (can't recur after v1.2 — update re-sets bits)</td></tr>
+    <tr><td>"progress.json is corrupted"</td><td><code>forge undo</code> → newest good snapshot; or copy one from <code>data/backups/</code> over it</td></tr>
+    <tr><td>marked the wrong chapter / fat-fingered</td><td><code>forge undo</code> — run again to redo</td></tr>
+    <tr><td>moving to a new phone</td><td>copy the whole <code>rustforge/</code> folder, run <code>bash setup.sh</code> on the new device</td></tr>
+    <tr><td>start completely over</td><td>re-download the bundle and unzip <em>without</em> the <code>-x "rustforge/data/*"</code> exclusion</td></tr>
+  </table>
+
+  <h3>dashboard</h3>
+  <table>
+    <tr><th>symptom</th><th>fix</th></tr>
+    <tr><td>"can't reach progress.json"</td><td>it must be served: <code>forge serve</code> → <code>http://127.0.0.1:8765</code> — opening the file directly can't fetch data</td></tr>
+    <tr><td>port busy</td><td><code>forge serve 8780</code></td></tr>
+    <tr><td>open from laptop / another device</td><td>intentionally impossible — the server binds 127.0.0.1 only (your data stays on the phone)</td></tr>
+    <tr><td>numbers look stale</td><td>the page reads live on each load — refresh after forge/ferris changes</td></tr>
+  </table>
+
+  <h3>ferris &amp; Groq</h3>
+  <table>
+    <tr><th>symptom</th><th>fix</th></tr>
+    <tr><td>⚠ GROQ_API_KEY not set</td><td>free key at console.groq.com/keys → <code>echo 'export GROQ_API_KEY="gsk_…"' &gt;&gt; ~/.zshrc</code> (bash: ~/.bashrc) → <code>source</code> it</td></tr>
+    <tr><td>[http401]</td><td>key wrong or revoked — make a new one, update the rc, source it</td></tr>
+    <tr><td>[http429]</td><td>free-tier rate limit — wait a minute, or <code>/model mini</code></td></tr>
+    <tr><td>[cf403] error code: 1010</td><td>edge firewall blocked Python's signature — ferris auto-switches to curl; ensure <code>pkg install curl</code>; force: <code>FERRIS_TRANSPORT=curl ferris</code></td></tr>
+    <tr><td>model not found / decommissioned</td><td><code>/model mini</code>, or set <code>FERRIS_MODEL</code> to a current id from console.groq.com/docs/models</td></tr>
+    <tr><td>replies slow</td><td><code>/model mini</code> — ~3× lower latency (single tool call per request)</td></tr>
+    <tr><td>ferris forgot yesterday's chat</td><td>by design — history dies with the session; tracker state is always re-injected fresh</td></tr>
+    <tr><td>/check times out</td><td>first build is heavy: run <code>cargo check</code> manually once with <code>termux-wake-lock</code>, then retry</td></tr>
+    <tr><td>/review says truncated</td><td>files over 12 KB are cut — review one module at a time</td></tr>
+    <tr><td>privacy: what leaves the phone?</td><td>only your chat text + a tracker summary, to Groq's API over HTTPS. Nothing else. The key never leaves your env</td></tr>
+  </table>
+
+  <h3>cargo &amp; Rust on Termux</h3>
+  <table>
+    <tr><th>symptom</th><th>fix</th></tr>
+    <tr><td>rustup fails</td><td>unsupported on Android — Termux's native toolchain: <code>pkg install rust</code></td></tr>
+    <tr><td>crate fails with linker/cc errors</td><td>native-dep crates need extras: <code>pkg install binutils clang make</code> — std-only capstone work (until M11) avoids this entirely</td></tr>
+    <tr><td>need an editor</td><td><code>pkg install micro</code> (friendly) or neovim/helix · <code>pkg install rust-analyzer</code> for completions</td></tr>
+    <tr><td>git commit rejected (identity)</td><td>once: <code>git config --global user.name "You"</code> and <code>user.email "you@…"</code></td></tr>
+    <tr><td>phone gets hot / build dies in background</td><td><code>termux-wake-lock</code>, plug in, prefer <code>cargo check</code> while iterating</td></tr>
+    <tr><td>storage filling up</td><td><code>cargo clean</code> in finished projects — target/ folders are huge</td></tr>
+  </table>
+
+  <h3>updates</h3>
+  <table>
+    <tr><th>symptom</th><th>fix</th></tr>
+    <tr><td>update fetched an old version</td><td>CDN edge cache — forge ≥1.2.1 busts it automatically; manual curl: append <code>?v=$(date +%s)</code></td></tr>
+    <tr><td>"doesn't look like a rust_forge bundle"</td><td>partial/corrupted download — check connection, retry; nothing was touched</td></tr>
+    <tr><td>what can an update break?</td><td>nothing under <code>data/</code> — code is hash-diffed, applied atomically, exec bits re-set</td></tr>
+    <tr><td>preview before applying</td><td><code>forge update --check</code></td></tr>
+  </table>
+</section>
+
+<section id="faq">
+  <h2><span class="n">05</span>FAQ — the learning flow</h2>
+  <details><summary>I finished a chapter. What exactly do I do?</summary>
+    <p>The loop: <code>ferris</code> → <code>/quiz</code> → answer honestly → <code>/conf N x</code> → <code>/done N</code> → do the drill (15–30 min) → build the unlocked milestone → <code>/check</code> + <code>/review</code> → <code>forge built MX</code> → commit.</p></details>
+  <details><summary>The quiz went badly (conf ≤ 2). Re-read the whole chapter?</summary>
+    <p>No — re-reading is the weakest form of review. Do the drill anyway, attempt the milestone, bring the compiler errors to ferris. It automatically weaves weak chapters into your future drills (spaced repetition). Re-read only the specific section you couldn't answer.</p></details>
+  <details><summary>Can I skip chapters?</summary>
+    <p>Chapters 4 (ownership), 6 (enums), 9 (errors), 10 (traits/lifetimes), and 13 (iterators) are load-bearing — everything after assumes them. Chapter 14 can slide if you're impatient. Don't skip the gauntlet.</p></details>
+  <details><summary>The drill feels too easy / too hard.</summary>
+    <p>Ask <code>/drill</code> and tell ferris why — it calibrates from your confidence numbers and adjusts. Drills should bite a little.</p></details>
+  <details><summary>Can I change the capstone theme? Tasks are boring.</summary>
+    <p>Yes — the milestones are theme-agnostic (storage, enums, persistence, traits, tests, CLI…). Re-skin tasks → recipes, workouts, flashcards, expenses. Keep the done-when criteria; edit <code>data/capstone.md</code> to match.</p></details>
+  <details><summary>Ferris refuses to write my code. Bug?</summary>
+    <p>Feature — ground rule 5. It quizzes, hints (escalating), reviews, and explains. After two genuinely failed rounds it shows the smallest working version of just the broken seam. The struggle is the curriculum.</p></details>
+  <details><summary>How long should a chapter take?</summary>
+    <p>Early chapters: 1–3 days each with the drill and milestone. Chapters 4, 10, and 15 commonly take longer — that's normal, they're the bosses. Speed isn't the metric; confidence ≥ 4 before the next act is.</p></details>
+  <details><summary>I've been stuck on a borrow error for an hour.</summary>
+    <p>Ground rule 7 says 30 minutes max. <code>ferris /check</code> (or paste the exact error). Learning to read the error <em>is</em> the skill — the coach walks the span with you.</p></details>
+  <details><summary>What's my backup strategy?</summary>
+    <p>The <code>rustforge/</code> folder is the complete state — copy it anywhere (or <code>git init</code> it). <code>data/backups/</code> protects against fat-fingers, not lost phones. The capstone lives separately in <code>~/taskforge</code> — push it to a free GitHub/Codeberg remote once you reach M4.</p></details>
+  <details><summary>Local vs the cloud setup — which is real?</summary>
+    <p>Both work; they don't sync. Local is primary (it's yours, offline, on-device). The cloud thread keeps the original table, capstone doc, web dashboard, and the saved Ferris agent as a mirror you can revisit anytime.</p></details>
+</section>
+
+<footer>
+  rust_forge v1.4 · served by <span class="mono">forge serve</span> at 127.0.0.1 only · deep dive: <span class="mono">DOCS.md</span> · capstone: <span class="mono">data/capstone.md</span> · <a href="index.html">← dashboard</a>
+</footer>
+</div>
+</body>
+</html>

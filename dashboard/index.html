@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>rust_forge — local dashboard</title>
+<style>
+  :root{
+    --bg:#131009; --bg2:#1a1510; --panel:#1e1812; --panel2:#262015;
+    --line:#372d1c; --line2:#4a3c25;
+    --text:#f1e8d9; --muted:#a3937c; --dim:#6e614f;
+    --rust:#f74c00; --rust2:#ff8a3d; --ember:#ffb454;
+    --done:#a6c576; --doneDim:#54603c;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:'Inter',system-ui,-apple-system,Roboto,sans-serif;
+    line-height:1.55; min-height:100vh;
+    background-image:
+      radial-gradient(900px 420px at 50% -120px, rgba(247,76,0,.14), transparent 70%),
+      radial-gradient(600px 300px at 90% 8%, rgba(255,180,84,.05), transparent 70%);
+  }
+  .mono{font-family:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace}
+  .wrap{max-width:1040px;margin:0 auto;padding:0 5% 90px}
+
+  header{padding:34px 0 8px;display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:10px}
+  .wordmark{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:800;font-size:26px;letter-spacing:.5px}
+  .wordmark .crab{margin-right:10px}
+  .wordmark .us{color:var(--rust)}
+  .cursor{display:inline-block;width:11px;height:24px;background:var(--rust);margin-left:6px;vertical-align:-3px;animation:blink 1.1s steps(1) infinite}
+  @keyframes blink{50%{opacity:0}}
+  .meta{font-family:ui-monospace,monospace;font-size:11.5px;color:var(--dim);letter-spacing:.08em;text-transform:uppercase}
+  .tagline{font-size:14px;color:var(--muted);margin-bottom:28px}
+  .tagline code{color:var(--ember);background:var(--bg2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:12px}
+
+  .hero{display:grid;grid-template-columns:300px 1fr;gap:14px;margin-bottom:14px}
+  @media(max-width:780px){.hero{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px}
+  .ringCard{padding:26px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+  .ringWrap{position:relative;width:172px;height:172px}
+  .ringWrap svg{transform:rotate(-90deg)}
+  .ringPct{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .ringPct .big{font-family:ui-monospace,monospace;font-weight:800;font-size:34px;color:var(--ember)}
+  .ringPct .small{font-family:ui-monospace,monospace;font-size:10.5px;color:var(--dim);letter-spacing:.14em;text-transform:uppercase}
+  .ringLabel{font-family:ui-monospace,monospace;font-size:11px;color:var(--muted);letter-spacing:.12em;text-transform:uppercase}
+
+  .statsCol{display:flex;flex-direction:column;gap:14px}
+  .statGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+  @media(max-width:780px){.statGrid{grid-template-columns:repeat(2,1fr)}}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .stat .k{font-family:ui-monospace,monospace;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin-bottom:6px}
+  .stat .v{font-family:ui-monospace,monospace;font-weight:700;font-size:22px}
+  .stat .v .sub{font-size:12px;color:var(--dim);font-weight:500}
+
+  .nextUp{flex:1;border:1px solid rgba(247,76,0,.45);border-radius:14px;padding:20px 22px;
+    background:linear-gradient(135deg, rgba(247,76,0,.10), rgba(247,76,0,.02) 55%), var(--panel);
+    box-shadow:0 0 28px rgba(247,76,0,.10) inset, 0 0 22px rgba(247,76,0,.06)}
+  .nextUp .k{font-family:ui-monospace,monospace;font-size:10.5px;letter-spacing:.16em;color:var(--rust2);text-transform:uppercase;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+  .nextUp .k::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--rust);box-shadow:0 0 10px var(--rust);animation:pulse 1.8s ease-in-out infinite}
+  @keyframes pulse{50%{opacity:.35}}
+  .nextUp h3{font-size:17.5px;font-weight:700;margin-bottom:6px}
+  .nextUp p{font-size:13.5px;color:var(--muted)}
+  .nextUp .steps{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .chipStep{font-family:ui-monospace,monospace;font-size:11.5px;padding:5px 10px;border-radius:7px;border:1px solid var(--line2);color:var(--text);background:var(--bg2)}
+  .chipStep b{color:var(--ember);font-weight:700}
+  .arrowSep{color:var(--dim);align-self:center;font-family:ui-monospace,monospace;font-size:11px}
+
+  .controls{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:30px 0 6px;flex-wrap:wrap}
+  .filters{display:flex;gap:8px}
+  .fbtn{font-family:ui-monospace,monospace;font-size:11.5px;letter-spacing:.06em;padding:7px 14px;border-radius:8px;
+    border:1px solid var(--line);background:var(--panel);color:var(--muted);cursor:pointer;transition:.15s}
+  .fbtn:hover{border-color:var(--line2);color:var(--text)}
+  .fbtn.active{background:var(--rust);border-color:var(--rust);color:#1a0d04;font-weight:700}
+  .xbtn{font-family:ui-monospace,monospace;font-size:11.5px;padding:7px 14px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--dim);cursor:pointer}
+  .xbtn:hover{color:var(--ember);border-color:var(--line2)}
+
+  .act{margin-top:34px}
+  .actHead{display:flex;align-items:baseline;gap:14px;padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:12px}
+  .actNum{font-family:ui-monospace,monospace;color:var(--rust);font-weight:800;font-size:13px;letter-spacing:.1em}
+  .actName{font-size:15px;font-weight:700;letter-spacing:.02em}
+  .actMeta{margin-left:auto;font-family:ui-monospace,monospace;font-size:11px;color:var(--dim);text-align:right}
+  .actBar{height:3px;border-radius:2px;background:var(--line);margin-top:6px;overflow:hidden;width:90px}
+  .actBar i{display:block;height:100%;background:var(--done)}
+
+  .chRow{border:1px solid var(--line);border-radius:12px;background:var(--panel);margin-bottom:8px;overflow:hidden;transition:border-color .15s}
+  .chRow:hover{border-color:var(--line2)}
+  .chRow.current{border-color:rgba(247,76,0,.55);box-shadow:0 0 18px rgba(247,76,0,.08)}
+  .chTop{display:grid;grid-template-columns:54px 1fr auto auto 30px;gap:14px;align-items:center;padding:14px 16px;cursor:pointer;user-select:none}
+  @media(max-width:680px){.chTop{grid-template-columns:44px 1fr auto 24px}.conf{display:none}}
+  .chNum{font-family:ui-monospace,monospace;font-weight:700;font-size:15px;color:var(--dim);text-align:center}
+  .chRow.done .chNum{color:var(--doneDim)}
+  .chRow.current .chNum{color:var(--rust2)}
+  .chTitle{font-weight:600;font-size:15px}
+  .chSub{font-size:12px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52ch}
+  .hereTag{display:inline-block;font-family:ui-monospace,monospace;font-size:9.5px;letter-spacing:.14em;color:var(--rust2);border:1px solid rgba(247,76,0,.5);padding:2px 7px;border-radius:5px;margin-left:9px;vertical-align:1px;text-transform:uppercase}
+  .conf{display:flex;gap:4px}
+  .dot{width:8px;height:8px;border-radius:50%;border:1px solid var(--line2);background:transparent}
+  .dot.on{background:var(--ember);border-color:var(--ember);box-shadow:0 0 6px rgba(255,180,84,.5)}
+  .pill{font-family:ui-monospace,monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;padding:4px 10px;border-radius:6px;white-space:nowrap}
+  .pill.done{color:var(--done);border:1px solid rgba(166,197,118,.4);background:rgba(166,197,118,.08)}
+  .pill.prog{color:var(--rust2);border:1px solid rgba(247,76,0,.5);background:rgba(247,76,0,.1)}
+  .pill.todo{color:var(--dim);border:1px solid var(--line);background:var(--bg2)}
+  .chev{color:var(--dim);font-size:12px;text-align:center;transition:transform .2s}
+  .chRow.open .chev{transform:rotate(90deg)}
+
+  .chBody{display:none;padding:4px 16px 18px;border-top:1px dashed var(--line)}
+  .chRow.open .chBody{display:block}
+  .chips{display:flex;flex-wrap:wrap;gap:7px;margin:14px 0 16px}
+  .chip{font-family:ui-monospace,monospace;font-size:11px;color:var(--muted);background:var(--bg2);border:1px solid var(--line);padding:4px 9px;border-radius:6px}
+  .duo{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:680px){.duo{grid-template-columns:1fr}}
+  .box{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .box .bk{font-family:ui-monospace,monospace;font-size:10px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:8px}
+  .box.drill .bk{color:var(--ember)}
+  .box.mile .bk{color:var(--rust2)}
+  .box p{font-size:13px;color:var(--text);opacity:.92}
+  .box .cmd{margin-top:9px;font-family:ui-monospace,monospace;font-size:11px;color:var(--dim)}
+  .box .cmd b{color:var(--ember);font-weight:600}
+
+  .capHead{margin:56px 0 6px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .capHead h2{font-size:20px;font-weight:700}
+  .capHead .mono{color:var(--dim);font-size:11.5px;letter-spacing:.1em}
+  .capIntro{color:var(--muted);font-size:13.5px;max-width:64ch;margin-bottom:24px}
+  .capIntro code{color:var(--ember);background:var(--bg2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:12px}
+  .rail{position:relative;margin-left:9px;padding-left:26px;border-left:2px solid var(--line)}
+  .ms{position:relative;padding:0 0 18px}
+  .ms::before{content:"";position:absolute;left:-34px;top:3px;width:13px;height:13px;border-radius:50%;
+    background:var(--bg);border:2px solid var(--line2)}
+  .ms.ready::before{border-color:var(--ember);box-shadow:0 0 8px rgba(255,180,84,.4)}
+  .ms.next::before{border-color:var(--rust);background:var(--rust);box-shadow:0 0 12px rgba(247,76,0,.6);animation:pulse 1.8s ease-in-out infinite}
+  .ms.built::before{border-color:var(--done);background:var(--done)}
+  .msName{font-family:ui-monospace,monospace;font-weight:700;font-size:13px}
+  .ms .msName .mid{color:var(--rust2)}
+  .msState{font-family:ui-monospace,monospace;font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;margin-left:10px;padding:2px 7px;border-radius:5px}
+  .msState.ready{color:var(--ember);border:1px solid rgba(255,180,84,.4)}
+  .msState.next{color:var(--rust2);border:1px solid rgba(247,76,0,.5)}
+  .msState.built{color:var(--done);border:1px solid rgba(166,197,118,.4)}
+  .msState.locked{color:var(--dim);border:1px solid var(--line)}
+  .msDesc{font-size:12.5px;color:var(--muted);margin-top:3px;max-width:70ch}
+  .msCh{font-family:ui-monospace,monospace;font-size:10.5px;color:var(--dim)}
+
+  .errCard{margin:80px auto;max-width:460px;text-align:center;border:1px solid var(--line2);border-radius:14px;padding:40px 30px;background:var(--panel)}
+  .errCard h2{font-size:18px;margin:10px 0 8px}
+  .errCard p{font-size:13.5px;color:var(--muted)}
+  .errCard code{display:inline-block;margin-top:12px;color:var(--ember);background:var(--bg2);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font-size:13px}
+
+  footer{margin-top:64px;padding-top:20px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  footer p{font-size:12px;color:var(--dim);max-width:58ch}
+  footer .mono{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase}
+  footer b{color:var(--muted);font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+
+  <header>
+    <div class="wordmark"><span class="crab">🦀</span>r<span class="us">u</span>st_forge<span class="cursor"></span></div>
+    <div class="meta">local · termux edition</div>
+  </header>
+  <p class="tagline">Chapter tracker &amp; capstone ladder — update with <code>forge done N</code> or chat with <code>ferris</code>, then refresh this page.</p>
+
+  <section class="hero">
+    <div class="card ringCard">
+      <div class="ringWrap">
+        <svg width="172" height="172" viewBox="0 0 172 172">
+          <circle cx="86" cy="86" r="74" fill="none" stroke="#2a2316" stroke-width="13"/>
+          <circle id="ringFg" cx="86" cy="86" r="74" fill="none" stroke="url(#g1)" stroke-width="13" stroke-linecap="round"/>
+          <defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#f74c00"/><stop offset="100%" stop-color="#ffb454"/>
+          </linearGradient></defs>
+        </svg>
+        <div class="ringPct"><span class="big" id="pctBig">…</span><span class="small" id="pctSmall">loading</span></div>
+      </div>
+      <div class="ringLabel">Chapters forged</div>
+    </div>
+
+    <div class="statsCol">
+      <div class="statGrid">
+        <div class="stat"><div class="k">Done</div><div class="v" id="stDone">–</div></div>
+        <div class="stat"><div class="k">In the fire</div><div class="v" id="stProg">–</div></div>
+        <div class="stat"><div class="k">Avg confidence</div><div class="v" id="stConf">–</div></div>
+        <div class="stat"><div class="k">Capstone</div><div class="v" id="stCap">–</div></div>
+      </div>
+      <div class="nextUp" id="nextUp"></div>
+    </div>
+  </section>
+
+  <div class="controls">
+    <div class="filters">
+      <button class="fbtn active" data-f="all">ALL</button>
+      <button class="fbtn" data-f="remaining">REMAINING</button>
+      <button class="fbtn" data-f="done">DONE</button>
+    </div>
+    <button class="xbtn" id="expandAll">[ expand all ]</button>
+  </div>
+
+  <div id="acts"></div>
+
+  <div class="capHead">
+    <h2>⚒ Taskforge — the capstone ladder</h2>
+    <span class="mono">M0 → M18 · ONE MILESTONE PER CHAPTER</span>
+  </div>
+  <p class="capIntro">One CLI task manager, rebuilt and upgraded as the book teaches you better tools. Record progress with <code>forge built MX</code>. Full plan with done-when criteria: <code>data/capstone.md</code>.</p>
+  <div class="rail" id="rail"></div>
+
+  <footer>
+    <p><b>100% local.</b> Source of truth: <b>data/progress.json</b> — written by <b>forge</b>, read by this page and by <b>ferris</b>. Refresh after updating. <a href="docs.html" style="color:var(--ember)">docs →</a></p>
+    <p class="mono" id="stamp">rust_forge</p>
+  </footer>
+</div>
+
+<script>
+const ACTS = {
+  1:{num:"ACT I", name:"Foundations", range:"Ch 1–3"},
+  2:{num:"ACT II", name:"The Ownership Gauntlet", range:"Ch 4–9"},
+  3:{num:"ACT III", name:"Abstraction & Craft", range:"Ch 10–14"},
+  4:{num:"ACT IV", name:"Power Tools", range:"Ch 15–17"},
+  5:{num:"ACT V", name:"Mastery", range:"Ch 18–21"}
+};
+const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const pillFor = s => s==="done" ? '<span class="pill done">done</span>'
+                  : s==="progress" ? '<span class="pill prog">in progress</span>'
+                  : '<span class="pill todo">not started</span>';
+const dots = c => { let h='<div class="conf" title="confidence '+(c||"unrated")+'">';
+  for(let i=1;i<=5;i++) h+='<span class="dot'+(i<=c?' on':'')+'"></span>'; return h+'</div>'; };
+
+async function boot(){
+  let D;
+  try{
+    const r = await fetch("progress.json", {cache:"no-store"});
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    D = await r.json();
+  }catch(e){
+    document.getElementById("app").innerHTML =
+      '<div class="errCard"><div style="font-size:34px">🦀</div><h2>Can&#39;t reach progress.json</h2>'
+      +'<p>This page needs the little local server so it can read your tracker data. In Termux, run:</p>'
+      +'<code>forge serve</code>'
+      +'<p style="margin-top:12px">then open <b style="color:var(--ember)">http://127.0.0.1:8765</b></p></div>';
+    return;
+  }
+
+  const CH = D.chapters;
+  const BUILT = new Set((D.meta&&D.meta.milestones_built)||[]);
+
+  // ---- stats ----
+  const done = CH.filter(c=>c.status==="done").length;
+  const cur = CH.find(c=>c.status==="progress") || CH.find(c=>c.status==="todo");
+  const rated = CH.filter(c=>c.confidence>0);
+  const avgConf = rated.length ? (rated.reduce((a,c)=>a+c.confidence,0)/rated.length).toFixed(1) : null;
+  const msTotal = CH.filter(c=>c.milestone_id).length;
+
+  const pct = Math.round(done/CH.length*100);
+  const R=74, CIRC=2*Math.PI*R;
+  const ring=document.getElementById("ringFg");
+  ring.setAttribute("stroke-dasharray", CIRC);
+  ring.setAttribute("stroke-dashoffset", CIRC*(1-done/CH.length));
+  document.getElementById("pctBig").textContent=pct+"%";
+  document.getElementById("pctSmall").textContent=done+" / "+CH.length+" done";
+  document.getElementById("stDone").innerHTML=done+' <span class="sub">/ '+CH.length+' ch</span>';
+  document.getElementById("stProg").innerHTML=cur?('Ch '+cur.n):'—';
+  document.getElementById("stConf").innerHTML=avgConf?(avgConf+' <span class="sub">/ 5</span>'):'<span class="sub">unrated</span>';
+  document.getElementById("stCap").innerHTML=BUILT.size+' <span class="sub">/ '+msTotal+' built</span>';
+  document.getElementById("stamp").textContent="forged "+((D.meta&&D.meta.updated)||"")+" · local";
+
+  // ---- next up ----
+  if (cur){
+    const nu=document.getElementById("nextUp");
+    nu.innerHTML = '<div class="k">Next up</div>'
+      + '<h3>Ch '+cur.n+' · '+esc(cur.title)+'</h3>'
+      + '<p>'+(cur.status==="progress"?"You're in this chapter now — finish the read, then:":"This chapter is up next:")+'</p>'
+      + '<div class="steps">'
+      + '<span class="chipStep"><b>1</b> finish the chapter</span><span class="arrowSep">→</span>'
+      + '<span class="chipStep"><b>2</b> ferris /quiz · forge drill</span><span class="arrowSep">→</span>'
+      + '<span class="chipStep"><b>3</b> '+(cur.milestone_id?('forge built <b>'+cur.milestone_id+'</b>'):'ask ferris for a bonus drill')+'</span>'
+      + '</div>';
+  }
+
+  // ---- chapter rows ----
+  const actsEl=document.getElementById("acts");
+  function render(filter){
+    actsEl.innerHTML="";
+    Object.keys(ACTS).forEach(a=>{
+      const chs=CH.filter(c=>c.act==+a).filter(c=>
+        filter==="all" ? true : filter==="done" ? c.status==="done" : c.status!=="done");
+      if(!chs.length) return;
+      const all=CH.filter(c=>c.act==+a);
+      const dn=all.filter(c=>c.status==="done").length;
+      const act=document.createElement("section"); act.className="act";
+      act.innerHTML='<div class="actHead"><span class="actNum">'+ACTS[a].num+'</span>'
+        +'<span class="actName">'+ACTS[a].name+'</span>'
+        +'<span class="actMeta">'+ACTS[a].range+' · '+dn+'/'+all.length+'<div class="actBar"><i style="width:'+(dn/all.length*100)+'%"></i></div></span></div>';
+      chs.forEach(c=>{
+        const row=document.createElement("div");
+        row.className="chRow "+(c.status==="done"?"done":"")+(c.status==="progress"?" current":"");
+        row.innerHTML =
+          '<div class="chTop">'
+          + '<div class="chNum">'+String(c.n).padStart(2,"0")+'</div>'
+          + '<div><div class="chTitle">'+esc(c.title)+(c.status==="progress"?'<span class="hereTag">you are here</span>':'')+'</div>'
+          + '<div class="chSub">'+esc(c.concepts.slice(0,4).join(" · "))+'</div></div>'
+          + dots(c.confidence) + pillFor(c.status)
+          + '<div class="chev">▶</div></div>'
+          + '<div class="chBody">'
+          + '<div class="chips">'+c.concepts.map(k=>'<span class="chip">'+esc(k)+'</span>').join("")+'</div>'
+          + (c.notes?'<div class="chips"><span class="chip">✎ '+esc(c.notes)+'</span></div>':'')
+          + '<div class="duo">'
+          + '<div class="box drill"><div class="bk">⚒ Quick drill · 15–30 min</div><p>'+esc(c.exercise)+'</p>'
+          + '<div class="cmd">done? → <b>forge done '+c.n+'</b> · rate → <b>forge conf '+c.n+' 1-5</b></div></div>'
+          + (c.milestone?'<div class="box mile"><div class="bk">🏗 Capstone milestone</div><p>'+esc(c.milestone)+'</p>'
+          + '<div class="cmd">built? → <b>forge built '+c.milestone_id+'</b></div></div>':'')
+          + '</div></div>';
+        row.querySelector(".chTop").addEventListener("click",()=>row.classList.toggle("open"));
+        act.appendChild(row);
+      });
+      actsEl.appendChild(act);
+    });
+  }
+  render("all");
+
+  document.querySelectorAll(".fbtn").forEach(b=>b.addEventListener("click",()=>{
+    document.querySelectorAll(".fbtn").forEach(x=>x.classList.remove("active"));
+    b.classList.add("active"); render(b.dataset.f);
+  }));
+  let expanded=false;
+  document.getElementById("expandAll").addEventListener("click",e=>{
+    expanded=!expanded;
+    document.querySelectorAll(".chRow").forEach(r=>r.classList.toggle("open",expanded));
+    e.target.textContent=expanded?"[ collapse all ]":"[ expand all ]";
+  });
+
+  // ---- capstone rail ----
+  const rail=document.getElementById("rail");
+  CH.filter(c=>c.milestone_id).forEach(c=>{
+    const built=BUILT.has(c.milestone_id);
+    const state = built?"built" : c.status==="done"?"ready" : c.status==="progress"?"next" : "locked";
+    const label = {built:"built",ready:"ready to build",next:"up next",locked:"locked"}[state];
+    const div=document.createElement("div");
+    div.className="ms "+state;
+    const txt=c.milestone.split("—")[1]||c.milestone;
+    div.innerHTML='<div><span class="msName"><span class="mid">'+c.milestone_id+'</span> —'+esc(txt)+'</span>'
+      +'<span class="msState '+state+'">'+label+'</span></div>'
+      +'<div class="msDesc"><span class="msCh">unlocks with Ch '+c.n+' · '+esc(c.title)+'</span></div>';
+    rail.appendChild(div);
+  });
+}
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,736 @@
+#!/usr/bin/env python3
+# forge — local Rust Book progress tracker (rust_forge · Termux edition)
+# Data lives in ../data/progress.json relative to this script (or $RUSTFORGE_HOME/data/).
+# Python 3 stdlib only. No pip packages needed.
+import json
+import os
+import sys
+import datetime
+
+ROOT = os.environ.get("RUSTFORGE_HOME") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(ROOT, "data", "progress.json")
+DASH = os.path.join(ROOT, "dashboard")
+VERSION_FILE = os.path.join(ROOT, "VERSION")
+BACKUPS = os.path.join(ROOT, "data", "backups")
+BACKUP_KEEP = 10
+ACTIVITY = os.path.join(ROOT, "data", "activity.json")
+UPDATE_URL = os.environ.get(
+    "RUSTFORGE_UPDATE_URL",
+    "https://raw.githubusercontent.com/abod707/rustforge/main/dist/rustforge-termux.zip",
+)
+
+TTY = sys.stdout.isatty()
+
+def c(code, s):
+    return "\033[%sm%s\033[0m" % (code, s) if TTY else str(s)
+
+RUST = "38;5;208"
+EMBER = "38;5;214"
+GREEN = "38;5;107"
+DIM = "38;5;243"
+RED = "38;5;167"
+BOLD = "1"
+
+ACTS = {
+    1: ("ACT I", "Foundations"),
+    2: ("ACT II", "The Ownership Gauntlet"),
+    3: ("ACT III", "Abstraction & Craft"),
+    4: ("ACT IV", "Power Tools"),
+    5: ("ACT V", "Mastery"),
+}
+
+def die(msg):
+    print(c(RED, "forge: ") + msg)
+    sys.exit(1)
+
+def load():
+    try:
+        with open(DATA, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        die("data file not found at %s (set RUSTFORGE_HOME?)" % DATA)
+    except json.JSONDecodeError as e:
+        die("progress.json is corrupted: %s" % e)
+
+def _snaps():
+    try:
+        return sorted(f for f in os.listdir(BACKUPS)
+                      if f.startswith("progress-") and f.endswith(".json"))
+    except OSError:
+        return []
+
+def _backup():
+    """Snapshot progress.json into data/backups/ (keep last BACKUP_KEEP).
+    Backups must never block a save, so all failures are swallowed."""
+    if not os.path.exists(DATA):
+        return
+    try:
+        with open(DATA, "rb") as src:
+            payload = src.read()
+        os.makedirs(BACKUPS, exist_ok=True)
+        snaps = _snaps()
+        if snaps:  # skip if identical to the newest snapshot
+            with open(os.path.join(BACKUPS, snaps[-1]), "rb") as f:
+                if f.read() == payload:
+                    return
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        with open(os.path.join(BACKUPS, "progress-%s.json" % stamp), "wb") as dst:
+            dst.write(payload)
+        for old in _snaps()[:-BACKUP_KEEP]:
+            try:
+                os.unlink(os.path.join(BACKUPS, old))
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+def save(d):
+    _backup()
+    d["meta"]["updated"] = datetime.date.today().isoformat()
+    tmp = DATA + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, DATA)
+    _touch_activity()
+
+def _touch_activity():
+    """Record today in data/activity.json — powers streaks in forge stats.
+    Append-only day set; failures never block anything."""
+    try:
+        days = []
+        try:
+            with open(ACTIVITY, "r", encoding="utf-8") as f:
+                days = json.load(f).get("days", [])
+        except (OSError, ValueError):
+            pass
+        t = datetime.date.today().isoformat()
+        if t not in days:
+            days.append(t)
+            tmp = ACTIVITY + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"days": sorted(days)}, f)
+            os.replace(tmp, ACTIVITY)
+    except OSError:
+        pass
+
+def chapter(d, n):
+    for ch in d["chapters"]:
+        if ch["n"] == n:
+            return ch
+    die("no chapter %s (valid: 1-%d)" % (n, d["meta"]["total_chapters"]))
+
+def current(d):
+    for ch in d["chapters"]:
+        if ch["status"] == "progress":
+            return ch
+    for ch in d["chapters"]:
+        if ch["status"] == "todo":
+            return ch
+    return None
+
+def glyph(s):
+    return {"done": c(GREEN, "✔"), "progress": c(RUST, "▶"), "todo": c(DIM, "·")}[s]
+
+def dots(conf):
+    if not conf:
+        return c(DIM, "—")
+    return c(EMBER, "●" * conf) + c(DIM, "○" * (5 - conf))
+
+def bar(done, total, width=24):
+    fill = int(round(width * done / total))
+    return c(EMBER, "█" * fill) + c(DIM, "░" * (width - fill))
+
+# ---------------- commands ----------------
+
+def cmd_status(d):
+    chs = d["chapters"]
+    total = len(chs)
+    done = sum(1 for x in chs if x["status"] == "done")
+    built = d["meta"].get("milestones_built", [])
+    ms_total = sum(1 for x in chs if x.get("milestone_id"))
+    rated = [x["confidence"] for x in chs if x["confidence"]]
+    avg = ("%.1f" % (sum(rated) / len(rated))) if rated else "—"
+
+    print()
+    print("  " + c(BOLD, "🦀 rust_forge") + c(DIM, "  ·  " + d["meta"]["book"]))
+    print()
+    print("  %s  %s" % (bar(done, total), c(BOLD, "%d/%d chapters" % (done, total))) +
+          c(DIM, "  ·  conf %s/5  ·  capstone %d/%d built" % (avg, len(built), ms_total)))
+    print()
+    for act in sorted(ACTS):
+        rows = [x for x in chs if x["act"] == act]
+        if not rows:
+            continue
+        a_done = sum(1 for x in rows if x["status"] == "done")
+        print("  " + c(RUST, ACTS[act][0]) + " " + c(BOLD, ACTS[act][1]) +
+              c(DIM, "  (%d/%d)" % (a_done, len(rows))))
+        for x in rows:
+            here = c(RUST, "  ← you are here") if x["status"] == "progress" else ""
+            note = c(DIM, "  [%s]" % x["notes"]) if x["notes"] and x["status"] != "done" else ""
+            print("   %s %s %s %s%s%s" % (
+                glyph(x["status"]), c(DIM, "%02d" % x["n"]),
+                x["title"].ljust(34), dots(x["confidence"]), here, note))
+        print()
+    print(c(DIM, "  forge next · forge done N · forge conf N 1-5 · forge built MX · forge serve · ferris"))
+    print()
+
+def cmd_next(d):
+    ch = current(d)
+    if ch is None:
+        print("🎉 Every chapter is done. Go finish the capstone stretch goals!")
+        return
+    state = "finish reading it" if ch["status"] == "progress" else "it's up next — start reading"
+    print()
+    print("  " + c(RUST, "NEXT UP") + "  " + c(BOLD, "Ch %d · %s" % (ch["n"], ch["title"])) +
+          c(DIM, "  (%s)" % state))
+    print()
+    print("  " + c(EMBER, "⚒ drill (15-30 min)"))
+    print("    " + ch["exercise"])
+    if ch.get("milestone"):
+        print()
+        print("  " + c(RUST, "🏗 capstone"))
+        print("    " + ch["milestone"])
+    print()
+    print(c(DIM, "  when done:  forge done %d  →  forge conf %d 1-5  →  forge built %s" %
+            (ch["n"], ch["n"], ch.get("milestone_id") or "MX")))
+    print()
+
+def cmd_start(d, n):
+    ch = chapter(d, n)
+    ch["status"] = "progress"
+    save(d)
+    print("▶ Ch %d · %s marked in progress. Good hunting." % (n, ch["title"]))
+
+def cmd_done(d, n):
+    ch = chapter(d, n)
+    ch["status"] = "done"
+    ch["completed"] = datetime.date.today().isoformat()
+    promoted = None
+    if not any(x["status"] == "progress" for x in d["chapters"]):
+        for x in d["chapters"]:
+            if x["status"] == "todo":
+                x["status"] = "progress"
+                promoted = x
+                break
+    save(d)
+    print(c(GREEN, "✔") + " Ch %d · %s — done (%s)" % (n, ch["title"], ch["completed"]))
+    print()
+    print("  " + c(EMBER, "⚒ now run the drill:"))
+    print("    " + ch["exercise"])
+    if ch.get("milestone"):
+        print()
+        print("  " + c(RUST, "🏗 then forge the milestone:"))
+        print("    " + ch["milestone"])
+        print(c(DIM, "    (record it with: forge built %s)" % ch["milestone_id"]))
+    if promoted:
+        print()
+        print("  → next chapter in the fire: Ch %d · %s" % (promoted["n"], promoted["title"]))
+    print()
+    print(c(DIM, "  rate yourself: forge conf %d 1-5   (or let ferris quiz you first)" % n))
+
+def cmd_conf(d, n, v):
+    if not 1 <= v <= 5:
+        die("confidence must be 1-5")
+    ch = chapter(d, n)
+    ch["confidence"] = v
+    save(d)
+    msg = "honest — that's how you get good" if v <= 3 else "nice. it'll be tested again later anyway"
+    print("Ch %d confidence → %s  (%s)" % (n, dots(v), msg))
+
+def cmd_note(d, n, text):
+    ch = chapter(d, n)
+    ch["notes"] = (ch["notes"] + "; " + text) if ch["notes"] else text
+    save(d)
+    print("✎ note added to Ch %d." % n)
+
+def cmd_built(d, mid):
+    mid = mid.upper()
+    ch = next((x for x in d["chapters"] if x.get("milestone_id") == mid), None)
+    if ch is None:
+        die("unknown milestone %s (M0-M18)" % mid)
+    built = d["meta"].setdefault("milestones_built", [])
+    if mid in built:
+        print("%s was already recorded. Onward." % mid)
+        return
+    built.append(mid)
+    stamp = "%s built %s" % (mid, datetime.date.today().isoformat())
+    ch["notes"] = (ch["notes"] + "; " + stamp) if ch["notes"] else stamp
+    save(d)
+    total = sum(1 for x in d["chapters"] if x.get("milestone_id"))
+    print(c(GREEN, "🎉 %s forged!" % mid) + "  (%d/%d milestones)" % (len(built), total))
+    print(c(DIM, "   commit it:  cd ~/taskforge && git add -A && git commit -m '%s'" % mid))
+
+def cmd_drill(d, n=None):
+    ch = chapter(d, n) if n else current(d)
+    if ch is None:
+        print("All chapters done — ask ferris for a fresh challenge.")
+        return
+    print()
+    print("  " + c(EMBER, "⚒ Ch %d · %s — drill (15-30 min)" % (ch["n"], ch["title"])))
+    print("    " + ch["exercise"])
+    print()
+    print(c(DIM, "  want a fresh one? ask ferris: /drill"))
+
+def cmd_serve(port=8765):
+    import http.server
+    import socketserver
+
+    class H(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, directory=DASH, **kw)
+
+        def do_GET(self):
+            if self.path.split("?")[0] in ("/docs", "/docs/"):
+                self.send_response(302)
+                self.send_header("Location", "/docs.html")
+                self.end_headers()
+                return
+            if self.path.split("?")[0] == "/progress.json":
+                try:
+                    with open(DATA, "rb") as f:
+                        body = f.read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                except OSError:
+                    self.send_error(500, "cannot read progress.json")
+                return
+            super().do_GET()
+
+        def log_message(self, *a):
+            pass
+
+    socketserver.TCPServer.allow_reuse_address = True
+    try:
+        with socketserver.TCPServer(("127.0.0.1", port), H) as srv:
+            print()
+            print("  🦀 rust_forge dashboard → " + c(EMBER, "http://127.0.0.1:%d" % port))
+            print("     docs               → " + c(EMBER, "http://127.0.0.1:%d/docs" % port))
+            print(c(DIM, "     open in your browser · Ctrl+C here to stop"))
+            print()
+            srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\n  forge: dashboard stopped.")
+    except OSError as e:
+        die("can't bind port %d (%s) — try: forge serve %d" % (port, e, port + 1))
+
+def cmd_stats():
+    import re
+    d = load()
+    chs = d["chapters"]
+    today = datetime.date.today()
+    total = len(chs)
+    done = [x for x in chs if x["status"] == "done"]
+    built = d["meta"].get("milestones_built", [])
+    ms_total = sum(1 for x in chs if x.get("milestone_id"))
+
+    dated = []
+    for x in done:
+        try:
+            dated.append((datetime.date.fromisoformat(x.get("completed") or ""), x))
+        except ValueError:
+            pass
+    dated.sort(key=lambda t: t[0])
+
+    # ---- activity day set: activity log + completions + milestone stamps + snapshots ----
+    days = set()
+    try:
+        with open(ACTIVITY, "r", encoding="utf-8") as f:
+            days.update(json.load(f).get("days", []))
+    except (OSError, ValueError):
+        pass
+    for dt, _x in dated:
+        days.add(dt.isoformat())
+    for x in chs:
+        for m in re.findall(r"built (\d{4}-\d{2}-\d{2})", x.get("notes", "")):
+            days.add(m)
+    for name in _snaps():
+        m = re.match(r"progress-(\d{4})(\d{2})(\d{2})-", name)
+        if m:
+            days.add("%s-%s-%s" % m.groups())
+
+    def streak_from(end):
+        n, cur = 0, end
+        while cur.isoformat() in days:
+            n += 1
+            cur -= datetime.timedelta(days=1)
+        return n
+    streak = streak_from(today) or streak_from(today - datetime.timedelta(days=1))
+    longest, run, prev = 0, 0, None
+    for s in sorted(days):
+        cur = datetime.date.fromisoformat(s)
+        run = run + 1 if prev is not None and (cur - prev).days == 1 else 1
+        longest = max(longest, run)
+        prev = cur
+
+    recent = [t for t in dated if (today - t[0]).days <= 14]
+    per_week = len(recent) / 2.0
+    remaining = total - len(done)
+
+    rated = [x["confidence"] for x in chs if x["confidence"]]
+    avg = sum(rated) / len(rated) if rated else None
+    old_avg, snaps = None, _snaps()
+    if snaps:
+        try:
+            with open(os.path.join(BACKUPS, snaps[0]), "r", encoding="utf-8") as f:
+                od = json.load(f)
+            orated = [x.get("confidence", 0) for x in od.get("chapters", []) if x.get("confidence")]
+            if orated:
+                old_avg = sum(orated) / len(orated)
+        except (OSError, ValueError):
+            pass
+
+    weak = sorted((x for x in done if 0 < x["confidence"] <= 3),
+                  key=lambda x: (x["confidence"], x.get("completed") or ""))
+
+    print()
+    print("  " + c(BOLD, "🦀 rust_forge stats") + c(DIM, "  ·  " + today.isoformat()))
+    print()
+    print("  " + c(DIM, "PROGRESS   ") + bar(len(done), total, 20) +
+          "  %d/%d chapters" % (len(done), total) +
+          c(DIM, "  ·  capstone %d/%d" % (len(built), ms_total)))
+    if dated:
+        last_d, last_x = dated[-1]
+        ago = (today - last_d).days
+        print("  " + c(DIM, "LAST WIN   ") + "ch %d · %s" % (last_x["n"], last_x["title"]) +
+              c(DIM, "  (%s)" % ("today" if ago == 0 else "%dd ago" % ago)))
+        if recent:
+            line = "%d chapter%s in 14 days  →  %.1f/week" % (
+                len(recent), "" if len(recent) == 1 else "s", per_week)
+            if per_week > 0 and remaining:
+                eta = today + datetime.timedelta(days=int(remaining / per_week * 7))
+                line += c(DIM, "  ·  final boss ~" + eta.isoformat())
+            print("  " + c(DIM, "PACE       ") + line)
+        else:
+            print("  " + c(DIM, "PACE       ") + "nothing finished in 14 days" +
+                  c(DIM, "  ·  the forge cools fast — one drill rekindles it"))
+    else:
+        print("  " + c(DIM, "PACE       ") + "finish a chapter to start the clock" +
+              c(DIM, "  (forge done N)"))
+    if streak:
+        s = "🔥 %d day%s" % (streak, "" if streak == 1 else "s")
+        if longest > streak:
+            s += c(DIM, "  ·  longest known: %d" % longest)
+        print("  " + c(DIM, "STREAK     ") + s)
+    print()
+    if avg is not None:
+        t = "now %.1f/5" % avg
+        if old_avg is not None and abs(old_avg - avg) >= 0.05:
+            arrow = "↑" if avg > old_avg else "↓"
+            t += c(DIM, "  ·  trend %s %.1f → %.1f (last %d changes)" % (arrow, old_avg, avg, len(snaps)))
+        print("  " + c(DIM, "CONFIDENCE ") + t)
+        for act in sorted(ACTS):
+            ar = [x["confidence"] for x in chs if x["act"] == act and x["confidence"]]
+            if not ar:
+                continue
+            a = sum(ar) / len(ar)
+            blocks = max(0, min(5, int(round(a))))
+            print("   " + c(DIM, "%-9s" % ACTS[act][0]) +
+                  c(EMBER, "▰" * blocks) + c(DIM, "▱" * (5 - blocks)) + "  %.1f" % a)
+    else:
+        print("  " + c(DIM, "CONFIDENCE ") + "unrated so far" +
+              c(DIM, "  ·  ferris /quiz, then forge conf N 1-5"))
+    if weak:
+        w = weak[0]
+        print("  " + c(DIM, "REVISIT    ") + "ch %d · %s (conf %d)" % (w["n"], w["title"], w["confidence"]) +
+              c(DIM, "  ·  ferris /drill weaves it in"))
+    nxt = next((x for x in chs if x.get("milestone_id") and x["milestone_id"] not in built), None)
+    if nxt:
+        print("  " + c(DIM, "CAPSTONE   ") + "next: " + nxt["milestone"] + c(DIM, "  (with ch %d)" % nxt["n"]))
+    print()
+
+def cmd_docs(rest):
+    """Open the docs: in the browser via the local server, or in the terminal with --text."""
+    if any(a in ("--text", "-t", "text") for a in rest):
+        path = os.path.join(ROOT, "DOCS.md")
+        if not os.path.exists(path):
+            die("DOCS.md not found at %s" % path)
+        import shutil as _sh
+        pager = _sh.which("less")
+        if pager and sys.stdout.isatty():
+            import subprocess
+            subprocess.run([pager, "-R", path])
+        else:
+            with open(path, "r", encoding="utf-8") as f:
+                print(f.read())
+        return
+    port = 8765
+    for a in rest:
+        if a.isdigit():
+            port = int(a)
+    print(c(DIM, "  docs live at /docs — starting the local server ..."))
+    cmd_serve(port)
+
+def cmd_undo():
+    """Restore the newest snapshot that differs from the current state.
+    The current state is snapshotted first, so running undo again = redo."""
+    snaps = _snaps()
+    if not snaps:
+        die("no backups yet — snapshots appear in data/backups/ after your first change")
+    try:
+        with open(DATA, "rb") as f:
+            cur_bytes = f.read()
+    except OSError:
+        cur_bytes = b""
+    pick = None
+    for name in reversed(snaps):
+        try:
+            with open(os.path.join(BACKUPS, name), "rb") as f:
+                b = f.read()
+        except OSError:
+            continue
+        if b != cur_bytes:
+            pick = (name, b)
+            break
+    if pick is None:
+        print("Nothing to undo — every snapshot matches the current state.")
+        return
+    name, b = pick
+    try:
+        restored = json.loads(b.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        die("snapshot %s is corrupted — inspect data/backups/ manually" % name)
+    try:
+        cur = json.loads(cur_bytes.decode("utf-8")) if cur_bytes else None
+    except ValueError:
+        cur = None
+    _backup()  # snapshot pre-undo state: undo is itself undoable
+    tmp = DATA + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(b)
+    os.replace(tmp, DATA)
+    _touch_activity()
+    stamp = name[len("progress-"):-len(".json")]
+    print(c(GREEN, "↩ restored snapshot ") + stamp)
+    if cur:
+        diffs = []
+        oldch = {x["n"]: x for x in cur.get("chapters", [])}
+        for x in restored.get("chapters", []):
+            o = oldch.get(x["n"])
+            if not o:
+                continue
+            if o.get("status") != x.get("status"):
+                diffs.append("ch%02d  %s → %s" % (x["n"], o.get("status"), x.get("status")))
+            if o.get("confidence") != x.get("confidence"):
+                diffs.append("ch%02d  conf %s → %s" % (x["n"], o.get("confidence"), x.get("confidence")))
+        ob = set((cur.get("meta") or {}).get("milestones_built", []))
+        nb = set((restored.get("meta") or {}).get("milestones_built", []))
+        for m in sorted(ob - nb):
+            diffs.append("milestone %s un-built" % m)
+        for m in sorted(nb - ob):
+            diffs.append("milestone %s re-built" % m)
+        if diffs:
+            for ln in diffs[:8]:
+                print(c(DIM, "   " + ln))
+            if len(diffs) > 8:
+                print(c(DIM, "   … +%d more" % (len(diffs) - 8)))
+        else:
+            print(c(DIM, "   (notes/dates only)"))
+    print(c(DIM, "   undo again to redo · forge status to inspect"))
+
+def read_version(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return "unknown (pre-1.2)"
+
+def cmd_version():
+    print("rust_forge " + read_version(VERSION_FILE))
+
+def _download(url, dest):
+    """Download url -> dest, busting CDN caches: the published URL keeps the same
+    path across releases, so an 'immutable' edge copy could serve a stale bundle
+    forever. A unique query param forces a fresh fetch.
+    urllib first (proper UA), curl fallback. Returns error str or None."""
+    import urllib.request
+    import shutil as _sh
+    import time
+    import random
+    sep = "&" if "?" in url else "?"
+    url = "%s%snocache=%d%03d" % (url, sep, int(time.time()), random.randint(0, 999))
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "rust_forge-updater/1.1",
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r, open(dest, "wb") as f:
+            _sh.copyfileobj(r, f)
+        return None
+    except Exception as e:
+        err = str(e)
+    if _sh.which("curl"):
+        import subprocess
+        r = subprocess.run(
+            ["curl", "-fsSL", "--max-time", "120", "-A", "rust_forge-updater/1.1",
+             "-H", "Cache-Control: no-cache", "-o", dest, url],
+            capture_output=True, text=True)
+        if r.returncode == 0:
+            return None
+        err = (r.stderr or "").strip() or err
+    return err
+
+def cmd_update(check_only=False):
+    """Self-update: code files only. data/ is NEVER touched. Atomic writes, exec bits re-set."""
+    import zipfile
+    import hashlib
+    import tempfile
+    print()
+    mode = "check (dry run)" if check_only else "apply"
+    print("  " + c(BOLD, "🦀 forge update") + c(DIM, "  ·  mode: " + mode))
+    local_v = read_version(VERSION_FILE)
+    fd, tmpzip = tempfile.mkstemp(suffix=".zip")
+    os.close(fd)
+    try:
+        print(c(DIM, "  downloading latest bundle ..."))
+        err = _download(UPDATE_URL, tmpzip)
+        if err:
+            die("download failed: %s\n       (override source with RUSTFORGE_UPDATE_URL)" % err)
+        try:
+            z = zipfile.ZipFile(tmpzip)
+        except zipfile.BadZipFile:
+            die("downloaded file is not a valid zip — nothing touched, try again later")
+        # prefix-agnostic: accept rustforge/, REPO-main/ (GitHub archives), or root-level zips
+        prefix = None
+        for n in z.namelist():
+            if n.endswith("bin/forge"):
+                cand = n[: -len("bin/forge")]
+                if cand.count("/") <= 1:
+                    prefix = cand
+                    break
+        if prefix is None:
+            die("that zip doesn't look like a rust_forge bundle — aborting, nothing touched")
+        names = set(z.namelist())
+        remote_v = "unknown"
+        if prefix + "VERSION" in names:
+            remote_v = z.read(prefix + "VERSION").decode("utf-8", "ignore").strip()
+        root_norm = os.path.normpath(ROOT)
+        changed, new, same, protected = [], [], [], 0
+        plans = []  # (rel, target, content)
+        for m in z.infolist():
+            if m.is_dir() or not m.filename.startswith(prefix) or m.filename == prefix:
+                continue
+            rel = m.filename[len(prefix):]
+            if not rel:
+                continue
+            if rel.startswith("data/"):
+                protected += 1
+                continue
+            if rel.startswith("dist/") or rel.startswith("."):
+                continue  # never install built bundles or repo dotfiles into a live install
+            target = os.path.normpath(os.path.join(ROOT, rel))
+            if target != root_norm and not target.startswith(root_norm + os.sep):
+                continue  # zip-slip guard
+            content = z.read(m.filename)
+            if os.path.exists(target):
+                with open(target, "rb") as f:
+                    old = f.read()
+                if hashlib.sha256(old).digest() == hashlib.sha256(content).digest():
+                    same.append(rel)
+                    continue
+                changed.append(rel)
+            else:
+                new.append(rel)
+            plans.append((rel, target, content))
+        vline = local_v if remote_v == local_v else "%s  →  %s" % (local_v, remote_v)
+        print(c(DIM, "  version: ") + vline)
+        if not plans:
+            print(c(GREEN, "  ✔ everything is up to date.") +
+                  c(DIM, "  (%d checked · %d data/ files protected)" % (len(same), protected)))
+            return
+        print()
+        for rel in changed:
+            print("   " + c(EMBER, "↻ update  ") + rel)
+        for rel in new:
+            print("   " + c(GREEN, "+ new     ") + rel)
+        print(c(DIM, "   = unchanged: %d  ·  data/ protected: %d" % (len(same), protected)))
+        if check_only:
+            print()
+            print(c(DIM, "  dry run — nothing written. apply with: forge update"))
+            return
+        for rel, target, content in plans:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            t = target + ".new"
+            with open(t, "wb") as f:
+                f.write(content)
+            os.replace(t, target)
+        for rel in ("bin/forge", "bin/ferris", "setup.sh"):
+            p = os.path.join(ROOT, rel)
+            if os.path.exists(p):
+                os.chmod(p, 0o755)
+        print()
+        print(c(GREEN, "  ✔ updated %d file(s)." % len(plans)) +
+              c(DIM, "  exec bits re-set · data/ untouched · now on %s" % remote_v))
+    finally:
+        try:
+            os.unlink(tmpzip)
+        except OSError:
+            pass
+
+USAGE = """forge — Rust Book progress tracker (local)
+
+  forge [status]          overview of all 21 chapters
+  forge next              what to do right now
+  forge start N           mark chapter N in progress
+  forge done N            mark chapter N done (prints drill + milestone)
+  forge conf N 1-5        rate your confidence on chapter N
+  forge note N "text"     append a note to chapter N
+  forge built MX          record capstone milestone MX as built (e.g. M1)
+  forge drill [N]         show the stored drill for a chapter
+  forge undo              roll back the last tracker change (run again to redo)
+  forge stats             streak, pace, confidence trend, what to revisit
+  forge serve [port]      serve the dashboard at http://127.0.0.1:8765
+  forge docs [--text]     the docs: in your browser (/docs) or terminal (--text)
+  forge update [--check]  pull the latest bundle: code only, data/ never touched
+  forge version           show the installed bundle version
+  forge path              print the data file location
+"""
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "status"
+    try:
+        if cmd in ("status", "st"):
+            cmd_status(load())
+        elif cmd == "next":
+            cmd_next(load())
+        elif cmd == "start":
+            cmd_start(load(), int(argv[2]))
+        elif cmd == "done":
+            cmd_done(load(), int(argv[2]))
+        elif cmd == "conf":
+            cmd_conf(load(), int(argv[2]), int(argv[3]))
+        elif cmd == "note":
+            cmd_note(load(), int(argv[2]), " ".join(argv[3:]) or die("note text required"))
+        elif cmd == "built":
+            cmd_built(load(), argv[2])
+        elif cmd == "drill":
+            cmd_drill(load(), int(argv[2]) if len(argv) > 2 else None)
+        elif cmd == "serve":
+            cmd_serve(int(argv[2]) if len(argv) > 2 else 8765)
+        elif cmd == "stats":
+            cmd_stats()
+        elif cmd == "docs":
+            cmd_docs(argv[2:])
+        elif cmd == "undo":
+            cmd_undo()
+        elif cmd == "update":
+            cmd_update(check_only=any(a in ("--check", "check", "-n") for a in argv[2:]))
+        elif cmd in ("version", "--version", "-V"):
+            cmd_version()
+        elif cmd == "path":
+            print(DATA)
+        elif cmd in ("help", "-h", "--help"):
+            print(USAGE)
+        else:
+            print(USAGE)
+            sys.exit(1)
+    except (IndexError, ValueError):
+        print(USAGE)
+        sys.exit(1)
+
+if __name__ == "__main__":
+    main(sys.argv)

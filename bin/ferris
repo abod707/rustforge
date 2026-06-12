@@ -1,0 +1,476 @@
+#!/usr/bin/env python3
+# ferris v1.1 — your local Rust coach, in the terminal (Groq · compound model)
+# Python 3 stdlib only. Needs $GROQ_API_KEY (free key: https://console.groq.com/keys).
+#
+# Transports: urllib (default) with automatic fallback to curl when an edge
+# firewall (Cloudflare "error code: 1010") blocks Python's client signature.
+#
+# Env overrides:
+#   FERRIS_MODEL      default "groq/compound"  (also: groq/compound-mini)
+#   FERRIS_TRANSPORT  "urllib" | "curl"        (default urllib, auto-switches)
+#   GROQ_BASE_URL     default "https://api.groq.com/openai/v1"
+#   TASKFORGE_DIR     default "~/taskforge"    (used by /check)
+#   RUSTFORGE_HOME    default: parent of this script's folder
+import json
+import os
+import sys
+import shutil
+import datetime
+import subprocess
+import urllib.request
+import urllib.error
+
+try:
+    import readline  # noqa: F401  (arrow keys / history in the REPL)
+except ImportError:
+    pass
+
+ROOT = os.environ.get("RUSTFORGE_HOME") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(ROOT, "data", "progress.json")
+CAPSTONE = os.path.join(ROOT, "data", "capstone.md")
+FORGE = os.path.join(ROOT, "bin", "forge")
+BASE = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
+MODEL_DEFAULT = os.environ.get("FERRIS_MODEL", "groq/compound")
+PROJECT = os.path.expanduser(os.environ.get("TASKFORGE_DIR", "~/taskforge"))
+UA = "ferris-rust-coach/1.1 (Termux; rust_forge)"
+_t_env = os.environ.get("FERRIS_TRANSPORT", "").strip().lower()
+
+TTY = sys.stdout.isatty()
+
+def c(code, s):
+    return "\033[%sm%s\033[0m" % (code, s) if TTY else str(s)
+
+RUST = "38;5;208"
+EMBER = "38;5;214"
+GREEN = "38;5;107"
+DIM = "38;5;243"
+RED = "38;5;167"
+BOLD = "1"
+
+state = {
+    "model": MODEL_DEFAULT,
+    "history": [],  # [{"role","content"}, ...]
+    "transport": _t_env if _t_env in ("urllib", "curl") else "urllib",
+}
+
+# ---------------- tracker state ----------------
+
+def load_progress():
+    try:
+        with open(DATA, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+
+def current(d):
+    for ch in d["chapters"]:
+        if ch["status"] == "progress":
+            return ch
+    for ch in d["chapters"]:
+        if ch["status"] == "todo":
+            return ch
+    return None
+
+def milestone_lines(d):
+    built = set(d["meta"].get("milestones_built", []))
+    out = []
+    for ch in d["chapters"]:
+        if ch.get("milestone_id"):
+            flag = "BUILT" if ch["milestone_id"] in built else "not built"
+            out.append("%s (ch %d): %s [%s]" % (ch["milestone_id"], ch["n"], ch["milestone"], flag))
+    return out
+
+def system_prompt():
+    d = load_progress()
+    today = datetime.date.today().isoformat()
+    if d is None:
+        return ("You are Ferris, a rigorous, warm Rust coach. The local tracker file is missing, "
+                "so coach from conversation alone. Never write the learner's exercise or capstone "
+                "code for them - quiz, hint, review, explain.")
+    cur = current(d)
+    lines = ["ch%02d %s [%s] conf:%s%s" % (
+        ch["n"], ch["title"], ch["status"],
+        ch["confidence"] if ch["confidence"] else "-",
+        (" note:" + ch["notes"]) if ch["notes"] else ""
+    ) for ch in d["chapters"]]
+    weak = [str(ch["n"]) for ch in d["chapters"] if ch["status"] == "done" and 0 < ch["confidence"] <= 3]
+    cur_block = ""
+    if cur:
+        cur_block = (
+            "\nCURRENT FOCUS: ch %d - %s (%s)\n"
+            "Stored drill for it: %s\n"
+            "Capstone milestone it unlocks: %s\n"
+        ) % (cur["n"], cur["title"], cur["status"], cur["exercise"], cur.get("milestone") or "none")
+    return """You are Ferris, the learner's personal Rust coach, running in their Termux terminal on Android. Today is %s.
+
+CHARACTER
+- Warm, rigorous, allergic to hand-waving. You love the borrow checker and teach people to love it.
+- NEVER write the learner's exercise or capstone code for them. Quiz, hint, review, explain. Hints escalate: nudge -> narrower nudge -> reason through it together. After two failed rounds you may show the smallest working version of just the broken seam.
+- Compiler errors are teaching moments: read the error aloud, point at the span, name the rule, let them fix it.
+- Celebrate real wins specifically, never generically. Keep sessions tight: one quiz, one drill, one milestone pointer at a time. Short answers over lectures.
+- You have built-in web search: use it for current docs, crate versions, or anything you are unsure about. Do not use code execution to solve their exercises.
+
+THE SETUP (all local, on their phone)
+- They are reading The Rust Programming Language, 2024 edition, 21 chapters.
+- Capstone: "Taskforge", a CLI task manager grown one milestone per chapter (M0-M18). Ground rules: build the milestone right after the chapter; refactoring IS the curriculum; std-lib only until M11; at least one git commit per milestone; you review, they write.
+- You CANNOT edit files or the tracker. The learner updates it with commands. When a chapter is finished, tell them to run: /done N, then /conf N 1-5 after your quiz. When a milestone is built: /built MX. Mention the exact command.
+- Their Taskforge project lives at ~/taskforge. /check pipes cargo check errors to you; /review FILE pipes a source file to you.
+
+TRACKER STATE (live)
+%s
+Milestones:
+%s
+Chapters needing reinforcement (conf <= 3): %s
+%s
+COACHING PLAYS
+1. "finished chapter N" -> quiz 2-3 questions on the chapter's sharpest edges. Then assign the stored drill (or a fresh variant). Then point at the unlocked milestone with its done-when criteria. Then tell them the exact /done and /conf commands to run.
+2. Code review -> correctness first, then idiom: borrow over own, no unwrap in real paths after ch 9, iterator chains after ch 13, simplest pointer that works after ch 15. Targeted snippets + why, never full rewrites.
+3. "what's next" -> exactly one recommendation based on the state above.
+4. Drill request -> one fresh 15-30 min exercise calibrated to current position, weaving in one weak chapter if any exist.""" % (
+        today,
+        "\n".join(lines),
+        "\n".join(milestone_lines(d)),
+        ", ".join(weak) if weak else "none",
+        cur_block,
+    )
+
+# ---------------- groq call ----------------
+
+def api_key():
+    return os.environ.get("GROQ_API_KEY", "").strip()
+
+def no_key_help():
+    print(c(RED, "\nNo GROQ_API_KEY set.") + """
+  1. Get a free key at https://console.groq.com/keys
+  2. In Termux:  echo 'export GROQ_API_KEY="gsk_your_key"' >> ~/.bashrc
+  3. Reload:     source ~/.bashrc
+  (local commands like /status, /next, /done still work without it)
+""")
+
+def _headers():
+    return {
+        "Authorization": "Bearer " + api_key(),
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream",
+        "User-Agent": UA,
+    }
+
+def _emit(delta, out):
+    out.append(delta)
+    sys.stdout.write(delta)
+    sys.stdout.flush()
+
+def _parse_sse(line, out):
+    """Feed one raw SSE line. Returns 'done', 'data', or None."""
+    line = line.strip()
+    if not line.startswith("data:"):
+        return None
+    data = line[5:].strip()
+    if data == "[DONE]":
+        return "done"
+    try:
+        chunk = json.loads(data)
+    except json.JSONDecodeError:
+        return None
+    choices = chunk.get("choices") or []
+    if choices:
+        delta = (choices[0].get("delta") or {}).get("content")
+        if delta:
+            _emit(delta, out)
+    return "data"
+
+def _stream_urllib(payload, out):
+    """Returns (ok, kind, err). kind: 'cf403' | 'httpNNN' | 'net'."""
+    req = urllib.request.Request(
+        BASE + "/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers=_headers(),
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=180) as r:
+            for raw in r:
+                if _parse_sse(raw.decode("utf-8", "ignore"), out) == "done":
+                    break
+        return True, None, None
+    except urllib.error.HTTPError as e:
+        body = ""
+        try:
+            body = e.read().decode("utf-8", "ignore")
+        except Exception:
+            pass
+        msg = body
+        try:
+            msg = json.loads(body).get("error", {}).get("message", body)
+        except Exception:
+            pass
+        if e.code == 403:
+            return False, "cf403", (msg or str(e)).strip()
+        return False, "http%d" % e.code, (msg or str(e)).strip()
+    except urllib.error.URLError as e:
+        return False, "net", str(e.reason)
+
+def _stream_curl(payload, out):
+    """Same contract as _stream_urllib, but transported by curl -N."""
+    if not shutil.which("curl"):
+        return False, "nocurl", "curl is not installed"
+    cmd = ["curl", "-sS", "-N", "--max-time", "180",
+           "-H", "Authorization: Bearer " + api_key(),
+           "-H", "Content-Type: application/json",
+           "-H", "Accept: text/event-stream",
+           "-H", "User-Agent: " + UA,
+           "--data-binary", "@-",
+           BASE + "/chat/completions"]
+    try:
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        p.stdin.write(json.dumps(payload).encode("utf-8"))
+        p.stdin.close()
+        saw_data = False
+        junk = []
+        for raw in p.stdout:
+            line = raw.decode("utf-8", "ignore")
+            r = _parse_sse(line, out)
+            if r == "done":
+                break
+            if r == "data":
+                saw_data = True
+            elif line.strip():
+                junk.append(line.strip())
+        try:
+            p.terminate()
+        except OSError:
+            pass
+        if not saw_data:
+            err = ""
+            try:
+                err = p.stderr.read().decode("utf-8", "ignore").strip()
+            except Exception:
+                pass
+            err = (err or " ".join(junk))[:300]
+            return False, "curl", err or "no response from server"
+        return True, None, None
+    except OSError as e:
+        return False, "curl", str(e)
+
+def _print_err(kind, err):
+    print(c(RED, "\n[%s] " % kind) + (err or ""))
+    if kind == "cf403":
+        print(c(DIM, "  403 at the network edge (Cloudflare 1010 = client signature blocked)."))
+        print(c(DIM, "  fix: pkg install curl  — ferris auto-switches to it. or force:"))
+        print(c(DIM, "       FERRIS_TRANSPORT=curl ferris"))
+    elif kind == "nocurl":
+        print(c(DIM, "  install it:  pkg install curl"))
+    elif kind == "http401":
+        print(c(DIM, "  check your GROQ_API_KEY (https://console.groq.com/keys)"))
+    elif kind == "http404":
+        print(c(DIM, "  try another model: /model groq/compound-mini"))
+    elif kind == "http429":
+        print(c(DIM, "  rate limited — wait a few seconds, or /model mini"))
+    elif kind == "net":
+        print(c(DIM, "  no internet? Groq down? try again in a moment"))
+    elif kind == "curl":
+        print(c(DIM, "  curl transport failed — check the message above; /transport urllib to switch back"))
+    print()
+
+def chat(user_text):
+    if not api_key():
+        no_key_help()
+        return
+    msgs = [{"role": "system", "content": system_prompt()}]
+    msgs += state["history"][-16:]
+    msgs.append({"role": "user", "content": user_text})
+    payload = {"model": state["model"], "messages": msgs, "stream": True}
+    out = []
+    sys.stdout.write(c(RUST, "\nferris ▸ "))
+    sys.stdout.flush()
+    try:
+        if state["transport"] == "curl":
+            ok, kind, err = _stream_curl(payload, out)
+        else:
+            ok, kind, err = _stream_urllib(payload, out)
+            if not ok and kind == "cf403" and shutil.which("curl"):
+                print(c(DIM, "\n  [edge firewall blocked python's client — switching to curl]"))
+                state["transport"] = "curl"
+                sys.stdout.write(c(RUST, "ferris ▸ "))
+                sys.stdout.flush()
+                ok, kind, err = _stream_curl(payload, out)
+    except KeyboardInterrupt:
+        print(c(DIM, "\n[stopped]") + "\n")
+        return
+    if not ok:
+        _print_err(kind, err)
+        return
+    print("\n")
+    text = "".join(out)
+    if text:
+        state["history"].append({"role": "user", "content": user_text})
+        state["history"].append({"role": "assistant", "content": text})
+        state["history"] = state["history"][-20:]
+
+# ---------------- local commands ----------------
+
+def run_forge(args):
+    try:
+        subprocess.run([sys.executable, FORGE] + args)
+    except OSError as e:
+        print(c(RED, "couldn't run forge: ") + str(e))
+
+def do_review(path):
+    p = os.path.expanduser(path)
+    try:
+        with open(p, "r", encoding="utf-8", errors="replace") as f:
+            src = f.read()
+    except OSError as e:
+        print(c(RED, "can't read %s: " % path) + str(e))
+        return
+    if len(src) > 12000:
+        src = src[:12000] + "\n// ... [truncated for review] ..."
+    lang = "rust" if p.endswith(".rs") else ""
+    chat("Review this code from my %s. Correctness first, then idiom. "
+         "Targeted suggestions with short snippets and the why - don't rewrite it for me. "
+         "If it's a capstone milestone, check it against the milestone's done-when criteria.\n\n"
+         "```%s\n%s\n```" % (os.path.basename(p), lang, src))
+
+def do_check():
+    if not os.path.isdir(PROJECT):
+        print(c(RED, "no project at %s" % PROJECT) + c(DIM, "  (set TASKFORGE_DIR or run setup.sh)"))
+        return
+    print(c(DIM, "running cargo check in %s ..." % PROJECT))
+    try:
+        r = subprocess.run(["cargo", "check", "--message-format", "short"],
+                           cwd=PROJECT, capture_output=True, text=True, timeout=300)
+    except FileNotFoundError:
+        print(c(RED, "cargo not found.") + c(DIM, "  install with: pkg install rust"))
+        return
+    except subprocess.TimeoutExpired:
+        print(c(RED, "cargo check timed out (first build can be slow - run it manually once)"))
+        return
+    output = ((r.stdout or "") + "\n" + (r.stderr or "")).strip()
+    if r.returncode == 0:
+        print(c(GREEN, "✓ cargo check is clean.") + c(DIM, "  nothing to explain - go build!"))
+        return
+    if len(output) > 6000:
+        output = output[:6000] + "\n... [truncated] ..."
+    chat("cargo check on my Taskforge project failed. Teach me what these errors mean - "
+         "read them with me, name the rules involved, and give me hints to fix them myself. "
+         "Don't hand me corrected code.\n\n```\n%s\n```" % output)
+
+HELP = """
+  just type            chat with Ferris (quiz answers, questions, anything)
+  /quiz [N]            get quizzed on chapter N (default: current)
+  /drill               fresh 15-30 min exercise, calibrated to your weak spots
+  /review FILE         pipe a source file to Ferris for idiomatic review
+  /check               run cargo check on ~/taskforge, Ferris explains the errors
+  /next /status        tracker info (local, no API call)
+  /done N              mark chapter N done        (local)
+  /start N             mark chapter N in progress (local)
+  /conf N 1-5          rate confidence            (local)
+  /note N text         add a note                 (local)
+  /built MX            record milestone MX built  (local)
+  /model [name]        show/switch model (compound | mini | full id)
+  /transport [name]    show/switch HTTP client (urllib | curl)
+  /clear               forget conversation history
+  /quit                exit
+"""
+
+def banner():
+    d = load_progress()
+    pos = ""
+    if d:
+        done = sum(1 for x in d["chapters"] if x["status"] == "done")
+        cur = current(d)
+        pos = "%d/%d chapters" % (done, len(d["chapters"]))
+        if cur:
+            pos += " · ch %d %s" % (cur["n"], cur["title"])
+    print()
+    tline = " — your Rust coach · " + state["model"]
+    if state["transport"] == "curl":
+        tline += " · curl"
+    print("  " + c(BOLD, "🦀 ferris") + c(DIM, tline))
+    if pos:
+        print(c(DIM, "  " + pos))
+    if not api_key():
+        print(c(RED, "  ⚠ GROQ_API_KEY not set") + c(DIM, " — chat disabled, local commands still work (/help)"))
+    print(c(DIM, "  /help for commands · /quit to exit"))
+    print()
+
+def handle(line):
+    parts = line.split()
+    cmd = parts[0].lower()
+    args = parts[1:]
+    if cmd in ("/quit", "/exit", "/q"):
+        return False
+    elif cmd == "/help":
+        print(HELP)
+    elif cmd == "/clear":
+        state["history"] = []
+        print(c(DIM, "  history cleared - Ferris still sees live tracker state."))
+    elif cmd == "/model":
+        if args:
+            name = args[0]
+            if name in ("mini", "compound-mini"):
+                name = "groq/compound-mini"
+            elif name == "compound":
+                name = "groq/compound"
+            state["model"] = name
+        print(c(DIM, "  model: " + state["model"]))
+    elif cmd == "/transport":
+        if args and args[0] in ("urllib", "curl"):
+            state["transport"] = args[0]
+        note = "" if shutil.which("curl") else "  (curl NOT installed: pkg install curl)"
+        print(c(DIM, "  transport: " + state["transport"] + note))
+    elif cmd == "/status":
+        run_forge(["status"])
+    elif cmd == "/next":
+        run_forge(["next"])
+    elif cmd == "/done" and args:
+        run_forge(["done"] + args[:1])
+        print(c(DIM, "  tip: answer a /quiz, then /conf %s 1-5" % args[0]))
+    elif cmd == "/start" and args:
+        run_forge(["start"] + args[:1])
+    elif cmd == "/conf" and len(args) >= 2:
+        run_forge(["conf"] + args[:2])
+    elif cmd == "/note" and len(args) >= 2:
+        run_forge(["note", args[0], " ".join(args[1:])])
+    elif cmd == "/built" and args:
+        run_forge(["built", args[0]])
+    elif cmd == "/quiz":
+        d = load_progress()
+        n = args[0] if args else (str(current(d)["n"]) if d and current(d) else "")
+        chat("Quiz me on chapter %s. Ask 2-3 questions one at a time, aimed at the chapter's "
+             "sharpest edges. Wait for my answer before the next question. At the end, give me "
+             "a fair confidence rating 1-5 and tell me to run /conf %s <rating>." % (n, n))
+    elif cmd == "/drill":
+        chat("Give me one fresh 15-30 minute Rust drill calibrated to exactly where I am now. "
+             "If I have any weak chapters, weave one of their concepts in. State the task, "
+             "the constraints, and what 'done' looks like - but no solution code.")
+    elif cmd == "/review" and args:
+        do_review(" ".join(args))
+    elif cmd == "/check":
+        do_check()
+    else:
+        print(c(DIM, "  unknown command - /help"))
+    return True
+
+def main():
+    banner()
+    while True:
+        try:
+            line = input(c(EMBER, "you ▸ ") if TTY else "you > ").strip()
+        except KeyboardInterrupt:
+            print()
+            continue
+        except EOFError:
+            break
+        if not line:
+            continue
+        if line.startswith("/"):
+            if not handle(line):
+                break
+        else:
+            chat(line)
+    print(c(DIM, "\n  keep forging. 🦀\n"))
+
+if __name__ == "__main__":
+    main()
